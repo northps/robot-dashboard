@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Robot Explorer · รายงานการสำรวจ</title>
+<style>
+:root{color-scheme:light dark;
+  --bg:#e9edeb;--panel:#fbfcfb;--ink:#16211e;--muted:#52615c;--line:#d0d8d4;--grid:#e1e7e4;--floor:#f5f8f6;--wall:#3c4a46;--accent:#0b6b55;--bad:#b3261e;--warn:#8a5a00;--animal:#c45f00}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0d1312;--panel:#151d1b;--ink:#e7eeeb;--muted:#9cada7;--line:#293633;--grid:#202b28;--floor:#18211f;--wall:#71837d;--accent:#5fd3b0;--bad:#ff7a70;--warn:#f0b64b;--animal:#ff9a3c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Sarabun,"Leelawadee UI",Tahoma,sans-serif}
+header{background:var(--panel);border-bottom:1px solid var(--line);padding:12px 18px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px}
+h1{font-size:18px;margin:0} h2{font-size:15px;font-weight:600;margin:0 0 8px}
+.muted{color:var(--muted);font-size:13px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:12px;padding:12px;max-width:1400px;margin:auto;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+#stats{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 44px}
+#stats b{font-size:26px;line-height:1.2;display:block;font-variant-numeric:tabular-nums}
+canvas{width:100%;display:block;border-radius:4px}
+.det{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--grid)}
+.det img{width:84px;border-radius:5px}
+i{flex:none;display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--k);margin-right:6px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px}
+#dets{max-height:480px;overflow:auto}
+#events{max-height:300px;overflow:auto}
+#events div{display:grid;grid-template-columns:118px 1fr;gap:10px;padding:4px 0;border-bottom:1px solid var(--grid);font-size:13px}
+#events .alert{color:var(--bad);font-weight:600} #events .warn{color:var(--warn)}
+@media (max-width:900px){main{grid-template-columns:minmax(0,1fr)} #dets,#events{max-height:none}}
+</style>
+</head>
+<body>
+<header><h1>Robot Explorer</h1><span id="gen" role="status">กำลังโหลด…</span><span class="muted" id="src">รายงานย้อนหลัง ไม่ใช่ภาพสด</span></header>
+<main>
+  <section class="panel" id="stats">
+    <div><span class="muted">พบใน 24 ชั่วโมง</span><b id="s3">-</b></div>
+    <div><span class="muted">พบทั้งหมด</span><b id="s2">-</b></div>
+    <div><span class="muted">ภารกิจทั้งหมด</span><b id="s1">-</b></div></section>
+  <section class="panel"><h2 id="pname">แผนผัง</h2><canvas id="map" width="1400" height="900"></canvas>
+    <div class="key muted"><span><i style="--k:var(--accent)"></i>เส้นทางภารกิจล่าสุด</span><span><i style="--k:var(--bad)"></i>พบคน</span><span><i style="--k:var(--animal)"></i>พบสัตว์</span></div></section>
+  <section class="panel"><h2>สิ่งที่พบล่าสุด</h2><div id="dets"></div></section>
+  <section class="panel" style="grid-column:1/-1"><h2>บันทึกเหตุการณ์</h2><div id="events"></div></section>
+</main>
+<script>
+const TH = {person:'คน',bird:'นก',cat:'แมว',dog:'สุนัข',horse:'ม้า',sheep:'แกะ',cow:'วัว',elephant:'ช้าง',bear:'หมี',zebra:'ม้าลาย',giraffe:'ยีราฟ'};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt = t => new Date(t * 1000).toLocaleString('th-TH', {dateStyle:'short', timeStyle:'short'});
+function ago(t){ const m = Math.round((Date.now()/1000 - t) / 60); return m < 1 ? 'เมื่อสักครู่' : m < 60 ? m + ' นาทีที่แล้ว' : m < 1440 ? Math.round(m/60) + ' ชั่วโมงที่แล้ว' : Math.round(m/1440) + ' วันที่แล้ว'; }
+let last = null, D = null;
+async function load(){
+  try { D = await (await fetch('data.json?_=' + Date.now())).json(); } catch(e) { if (!D) $('gen').textContent = 'โหลดข้อมูลไม่ได้'; return; }
+  $('gen').textContent = `ข้อมูลล่าสุด ${ago(D.generated)} (${fmt(D.generated)})`;
+  $('src').textContent = 'รายงานย้อนหลัง ไม่ใช่ภาพสด' + (D.simulated ? ' · ส่งจากโหมดรถจำลอง' : '');
+  if (D.generated === last) return; last = D.generated;
+  $('s1').textContent = D.stats.missions; $('s2').textContent = D.stats.detections; $('s3').textContent = D.stats.detections_24h;
+  draw();
+  $('dets').innerHTML = D.detections.length ? D.detections.map(d => `<div class="det">${d.snapshot ? `<img src="${esc(d.snapshot)}" alt="">` : `<i style="--k:var(${d.label === 'person' ? '--bad' : '--animal'})"></i>`}
+    <div><b>${esc(TH[d.label] || d.label)}</b> · ${esc(d.room)}<br><span class="muted">${fmt(d.t)} · มั่นใจ ${Math.round(d.conf*100)}%</span></div></div>`).join('') : '<span class="muted">ยังไม่พบคนหรือสัตว์</span>';
+  $('events').innerHTML = D.events.slice().sort((a, b) => b.t - a.t).map(e => `<div class="${esc(e.level)}"><span class="muted">${fmt(e.t)}</span><span>${esc(e.message)}</span></div>`).join('');
+}
+function draw(){
+  if (!D) return; const P = D.floorplan; $('pname').textContent = P.name;
+  const cv = $('map'), g = cv.getContext('2d'), W = P.grid[0].length, H = P.grid.length; cv.height = Math.round(cv.width * H / W);
+  const cs = cv.width / W, k = cs / P.cell_cm;
+  g.fillStyle = css('--floor'); g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = css('--wall');
+  P.grid.forEach((row, y) => [...row].forEach((c, x) => { if (c === '#') g.fillRect(x*cs, y*cs, cs+.6, cs+.6); }));
+  g.fillStyle = css('--muted'); g.font = `500 ${Math.max(20, cs*.6)}px Sarabun,"Leelawadee UI",Tahoma`; g.textAlign = 'center';
+  P.rooms.forEach(r => g.fillText(r.name, (r.x+.5)*cs, (r.y+.5)*cs));
+  if (D.last_trail.length > 1){ g.strokeStyle = css('--accent'); g.lineWidth = 4; g.lineJoin = 'round'; g.beginPath(); D.last_trail.forEach((p, i) => i ? g.lineTo(p.x*k, p.y*k) : g.moveTo(p.x*k, p.y*k)); g.stroke(); }
+  g.strokeStyle = css('--floor'); g.lineWidth = 3;
+  D.detections.forEach(d => { g.fillStyle = css(d.label === 'person' ? '--bad' : '--animal'); g.beginPath(); g.arc(d.x*k, d.y*k, Math.max(9, cs*.28), 0, 7); g.fill(); g.stroke(); });
+}
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change', draw);
+load(); setInterval(load, 60000);
+</script>
+</body>
+</html>
